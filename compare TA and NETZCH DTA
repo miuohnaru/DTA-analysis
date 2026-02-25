@@ -1,0 +1,84 @@
+import pandas as pd
+import matplotlib.pyplot as plt
+import glob
+import os
+import re
+
+# --- Normalization function ---
+def normalize(y):
+    """Normalize a curve to 0–1 range safely."""
+    y_min = y.min()
+    y_max = y.max()
+    if y_max - y_min == 0:
+        return y * 0   # avoid division by zero
+    return (y - y_min) / (y_max - y_min)
+
+# --- Set your folders ---
+TA_folder = r"D:\DTA data\FNBS-Al series\*.dat"
+NEZ_folder = r"D:\DTA data\NETZCH TGMS data\*.dat"
+
+TA_files = glob.glob(TA_folder)
+NEZ_files = glob.glob(NEZ_folder)
+
+# --- Helper: extract sample number from filename ---
+def extract_number(filename):
+    match = re.search(r"(\d+)", os.path.basename(filename))
+    return int(match.group(1)) if match else None
+
+# --- Build dictionaries keyed by sample number ---
+TA_dict = {extract_number(f): f for f in TA_files if extract_number(f) is not None}
+NEZ_dict = {extract_number(f): f for f in NEZ_files if extract_number(f) is not None}
+
+# --- Find samples that exist in BOTH datasets ---
+common_samples = sorted(set(TA_dict.keys()) & set(NEZ_dict.keys()))
+
+# --- Create subplots ---
+n = len(common_samples)
+fig, axes = plt.subplots(n, 1, figsize=(10, 4*n), sharex=False)
+
+if n == 1:
+    axes = [axes]  # ensure iterable
+
+for ax, sample in zip(axes, common_samples):
+
+    TA_file = TA_dict[sample]
+    NEZ_file = NEZ_dict[sample]
+
+    # --- Load TA DTA data (txt, whitespace separated) ---
+    TA_df = pd.read_table(TA_file, header=None, sep=r"\s+")
+    x_TA = pd.to_numeric(TA_df.iloc[:, 0], errors="coerce")
+    y_TA = pd.to_numeric(TA_df.iloc[:, 1], errors="coerce")
+
+    # --- Load NETZSCH DTA data (csv, comma separated) ---
+    NEZ_df = pd.read_table(NEZ_file, header=None, sep=r"\s+")
+    NEZ_df = NEZ_df.dropna().reset_index(drop=True)
+
+    x_NEZ = pd.to_numeric(NEZ_df.iloc[:, 0], errors="coerce")
+    y_NEZ = pd.to_numeric(NEZ_df.iloc[:, 1], errors="coerce")
+
+    # --- Clean NaNs ---
+    mask_TA = x_TA.notna() & y_TA.notna()
+    mask_NEZ = x_NEZ.notna() & y_NEZ.notna()
+
+    x_TA, y_TA = x_TA[mask_TA], y_TA[mask_TA]
+    x_NEZ, y_NEZ = x_NEZ[mask_NEZ], y_NEZ[mask_NEZ]
+
+    # --- Normalize both curves ---
+    y_TA_norm = normalize(y_TA)
+    y_NEZ_norm = normalize(y_NEZ)
+
+    # --- Plot both curves ---
+    ax.plot(x_TA, y_TA_norm, label="TA DTA (normalized)", color="blue")
+    ax.plot(x_NEZ, y_NEZ_norm, label="NETZSCH DTA (normalized)", color="red")
+
+    # --- Axis limits ---
+    ax.set_xlim([0, 1000])
+    ax.set_ylim([0, 1])   # normalized range
+
+    ax.set_title(f"Sample FNBS-Al {sample}")
+    ax.set_xlabel("Temperature (°C)")
+    ax.set_ylabel("Normalized DTA Signal")
+    ax.legend()
+
+plt.tight_layout()
+plt.show()
